@@ -5,20 +5,28 @@ numpy
 
 # Data visualization
 plotly
+plotly-express
 networkx
+matplotlib
+seaborn
 
 # Machine Learning and NLP
 scikit-learn
 transformers
 torch
+torchvision
+torchaudio
 sentencepiece # Often a dependency for transformers models
 
 # Social Media APIs
 tweepy
 praw
 
-# High-performance similarity search (optional, but used in the code)
-faiss-cpu # Use 'faiss-gpu' for CUDA-enabled hardware
+# High-performance similarity search
+faiss-cpu # Note: faiss-gpu not available on Windows
 
 # For reading Excel files (.xlsx)
 openpyxl
+
+# PDF generation and advanced visualization
+fpdf2

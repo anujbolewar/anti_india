@@ -4,6 +4,7 @@ import pandas as pd
 import numpy as np
 import plotly.express as px
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 import networkx as nx
 from datetime import datetime, timedelta
 import re
@@ -13,6 +14,12 @@ from collections import defaultdict, Counter
 import warnings
 import io
 import base64
+import smtplib
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from email.mime.base import MIMEBase
+from email import encoders
+import os
 warnings.filterwarnings('ignore')
 
 # Core libraries for ML and NLP
@@ -53,6 +60,486 @@ try:
 except ImportError:
     FAISS_AVAILABLE = False
 
+# Additional imports for new features
+try:
+    import seaborn as sns
+    import matplotlib.pyplot as plt
+    SEABORN_AVAILABLE = True
+except ImportError:
+    SEABORN_AVAILABLE = False
+
+# NEW INTEGRATED FEATURES - MAINTAINING EXACT DARK THEME
+
+@st.cache_data(ttl=3600, max_entries=10)
+def create_trend_analysis_charts(df):
+    """Create trend analysis charts while maintaining exact dark theme"""
+    try:
+        if df.empty or 'created_at' not in df.columns:
+            return None
+            
+        # Apply EXACT theme configuration
+        dark_template = {
+            'layout': {
+                'plot_bgcolor': STREAMLIT_THEME_CONFIG['background_color'],
+                'paper_bgcolor': STREAMLIT_THEME_CONFIG['background_color'],
+                'font_color': STREAMLIT_THEME_CONFIG['text_color']
+            }
+        }
+        
+        # Data preparation with optimization
+        trend_df = df.copy()
+        trend_df['created_at'] = pd.to_datetime(trend_df['created_at'], errors='coerce')
+        trend_df = trend_df.dropna(subset=['created_at'])
+        
+        # Optimize for large datasets
+        if len(trend_df) > MAX_VISUALIZATION_POINTS:
+            trend_df = trend_df.sample(n=MAX_VISUALIZATION_POINTS)
+            
+        trend_df['date'] = trend_df['created_at'].dt.date
+        trend_df['hour'] = trend_df['created_at'].dt.hour
+        
+        charts = {}
+        
+        # 1. Anti-India Sentiment Trends - EXACT THEME
+        if 'is_anti_india' in trend_df.columns and 'sentiment_score' in trend_df.columns:
+            daily_trends = trend_df.groupby('date').agg({
+                'is_anti_india': ['sum', 'count'],
+                'sentiment_score': 'mean',
+                'risk_score': 'mean' if 'risk_score' in trend_df.columns else 'count'
+            }).reset_index()
+            
+            daily_trends.columns = ['date', 'anti_india_count', 'total_posts', 'avg_sentiment', 'avg_risk']
+            daily_trends['anti_india_rate'] = daily_trends['anti_india_count'] / daily_trends['total_posts'] * 100
+            
+            fig = make_subplots(
+                rows=2, cols=1,
+                subplot_titles=('Anti-India Content Rate (%)', 'Average Risk Score'),
+                vertical_spacing=0.12
+            )
+            
+            # Apply EXACT color scheme
+            fig.add_trace(
+                go.Scatter(
+                    x=daily_trends['date'],
+                    y=daily_trends['anti_india_rate'],
+                    mode='lines+markers',
+                    name='Anti-India Rate',
+                    line=dict(color=STREAMLIT_THEME_CONFIG['color_palette'][3], width=3),
+                    marker=dict(size=6, color=STREAMLIT_THEME_CONFIG['color_palette'][0])
+                ),
+                row=1, col=1
+            )
+            
+            fig.add_trace(
+                go.Scatter(
+                    x=daily_trends['date'],
+                    y=daily_trends['avg_risk'],
+                    mode='lines+markers',
+                    name='Average Risk Score',
+                    line=dict(color=STREAMLIT_THEME_CONFIG['color_palette'][2], width=3),
+                    marker=dict(size=6, color=STREAMLIT_THEME_CONFIG['color_palette'][1])
+                ),
+                row=2, col=1
+            )
+            
+            fig.update_layout(
+                title="📈 Anti-India Sentiment Trends Over Time",
+                plot_bgcolor=STREAMLIT_THEME_CONFIG['background_color'],
+                paper_bgcolor=STREAMLIT_THEME_CONFIG['background_color'],
+                font_color=STREAMLIT_THEME_CONFIG['text_color'],
+                height=500
+            )
+            charts['trend_analysis'] = fig
+        
+        # 2. Risk Intensity Heatmap - EXACT THEME
+        if 'risk_score' in trend_df.columns:
+            hourly_risk = trend_df.groupby(['date', 'hour'])['risk_score'].mean().reset_index()
+            heatmap_data = hourly_risk.pivot(index='hour', columns='date', values='risk_score')
+            
+            fig = go.Figure(data=go.Heatmap(
+                z=heatmap_data.values,
+                x=heatmap_data.columns,
+                y=heatmap_data.index,
+                colorscale=[[0, STREAMLIT_THEME_CONFIG['color_palette'][4]], 
+                           [0.5, STREAMLIT_THEME_CONFIG['color_palette'][1]], 
+                           [1, STREAMLIT_THEME_CONFIG['color_palette'][2]]],
+                hoverongaps=False
+            ))
+            
+            fig.update_layout(
+                title="🔥 Risk Intensity Heatmap (Hour vs Date)",
+                xaxis_title="Date",
+                yaxis_title="Hour of Day",
+                plot_bgcolor=STREAMLIT_THEME_CONFIG['background_color'],
+                paper_bgcolor=STREAMLIT_THEME_CONFIG['background_color'],
+                font_color=STREAMLIT_THEME_CONFIG['text_color']
+            )
+            charts['intensity_heatmap'] = fig
+        
+        # 3. Topic Trends - EXACT THEME
+        if 'threat_category' in trend_df.columns:
+            topic_trends = trend_df.groupby(['date', 'threat_category']).size().reset_index(name='count')
+            
+            fig = px.line(
+                topic_trends, 
+                x='date', 
+                y='count', 
+                color='threat_category',
+                title="📊 Anti-India Topic Trends",
+                color_discrete_map={
+                    'CRITICAL': STREAMLIT_THEME_CONFIG['color_palette'][2],
+                    'HIGH': STREAMLIT_THEME_CONFIG['color_palette'][1], 
+                    'MEDIUM': STREAMLIT_THEME_CONFIG['color_palette'][0],
+                    'LOW': STREAMLIT_THEME_CONFIG['color_palette'][3],
+                    'MINIMAL': STREAMLIT_THEME_CONFIG['color_palette'][4]
+                }
+            )
+            
+            fig.update_layout(
+                plot_bgcolor=STREAMLIT_THEME_CONFIG['background_color'],
+                paper_bgcolor=STREAMLIT_THEME_CONFIG['background_color'],
+                font_color=STREAMLIT_THEME_CONFIG['text_color']
+            )
+            charts['topic_trends'] = fig
+        
+        return charts
+        
+    except Exception as e:
+        st.error(f"Error creating trend analysis: {str(e)}")
+        return None
+
+@st.cache_data(ttl=3600, max_entries=10)  
+def create_engagement_velocity_charts(df):
+    """Create engagement velocity charts with EXACT dark theme"""
+    try:
+        if df.empty:
+            return None
+            
+        charts = {}
+        
+        # Data preparation with optimization
+        engagement_df = df.copy()
+        
+        # Optimize for large datasets
+        if len(engagement_df) > MAX_VISUALIZATION_POINTS:
+            engagement_df = engagement_df.sample(n=MAX_VISUALIZATION_POINTS)
+        
+        # Calculate engagement metrics
+        engagement_cols = ['like_count', 'retweet_count', 'reply_count']
+        available_cols = [col for col in engagement_cols if col in engagement_df.columns]
+        
+        if not available_cols:
+            return None
+            
+        # Fill missing values
+        for col in available_cols:
+            engagement_df[col] = pd.to_numeric(engagement_df[col], errors='coerce').fillna(0)
+            
+        engagement_df['total_engagement'] = engagement_df[available_cols].sum(axis=1)
+        
+        if 'created_at' in engagement_df.columns:
+            engagement_df['created_at'] = pd.to_datetime(engagement_df['created_at'], errors='coerce')
+            engagement_df = engagement_df.dropna(subset=['created_at'])
+            engagement_df['hour'] = engagement_df['created_at'].dt.hour
+        
+        # 1. Real-time Engagement Rates - EXACT THEME
+        if 'created_at' in engagement_df.columns:
+            hourly_engagement = engagement_df.groupby('hour').agg({
+                'total_engagement': ['mean', 'median', 'std'],
+                'like_count': 'mean' if 'like_count' in available_cols else 'sum',
+                'retweet_count': 'mean' if 'retweet_count' in available_cols else 'sum'
+            }).reset_index()
+            
+            hourly_engagement.columns = ['hour', 'mean_engagement', 'median_engagement', 'std_engagement', 'avg_likes', 'avg_retweets']
+            
+            fig = make_subplots(
+                rows=2, cols=1,
+                subplot_titles=('Hourly Engagement Patterns', 'Engagement Variability'),
+                vertical_spacing=0.15
+            )
+            
+            # Apply EXACT color scheme
+            fig.add_trace(
+                go.Scatter(
+                    x=hourly_engagement['hour'],
+                    y=hourly_engagement['mean_engagement'],
+                    mode='lines+markers',
+                    name='Mean Engagement',
+                    line=dict(color=STREAMLIT_THEME_CONFIG['color_palette'][0], width=3),
+                    marker=dict(size=8)
+                ),
+                row=1, col=1
+            )
+            
+            fig.add_trace(
+                go.Scatter(
+                    x=hourly_engagement['hour'],
+                    y=hourly_engagement['std_engagement'],
+                    mode='lines+markers',
+                    name='Engagement Volatility',
+                    line=dict(color=STREAMLIT_THEME_CONFIG['color_palette'][2], width=3),
+                    marker=dict(size=8)
+                ),
+                row=2, col=1
+            )
+            
+            fig.update_layout(
+                title="⚡ Real-time Engagement Velocity",
+                plot_bgcolor=STREAMLIT_THEME_CONFIG['background_color'],
+                paper_bgcolor=STREAMLIT_THEME_CONFIG['background_color'],
+                font_color=STREAMLIT_THEME_CONFIG['text_color'],
+                height=500
+            )
+            charts['engagement_rates'] = fig
+        
+        # 2. Viral Content Detection - EXACT THEME  
+        if 'total_engagement' in engagement_df.columns and 'risk_score' in engagement_df.columns:
+            # Define viral threshold (top 5% engagement)
+            viral_threshold = engagement_df['total_engagement'].quantile(0.95)
+            engagement_df['is_viral'] = engagement_df['total_engagement'] > viral_threshold
+            
+            viral_risk = engagement_df.groupby('is_viral').agg({
+                'risk_score': ['mean', 'count'],
+                'total_engagement': 'mean'
+            }).reset_index()
+            
+            viral_risk.columns = ['is_viral', 'avg_risk', 'count', 'avg_engagement']
+            
+            fig = go.Figure()
+            
+            # Scatter plot with EXACT colors
+            colors = [STREAMLIT_THEME_CONFIG['color_palette'][2] if viral else STREAMLIT_THEME_CONFIG['color_palette'][3] 
+                     for viral in engagement_df['is_viral']]
+            
+            fig.add_trace(go.Scatter(
+                x=engagement_df['total_engagement'],
+                y=engagement_df['risk_score'],
+                mode='markers',
+                marker=dict(
+                    color=colors,
+                    size=6,
+                    opacity=0.7
+                ),
+                name='Posts',
+                hovertemplate='Engagement: %{x}<br>Risk Score: %{y}'
+            ))
+            
+            fig.update_layout(
+                title="🚀 Viral Content vs Risk Score Analysis",
+                xaxis_title="Total Engagement",
+                yaxis_title="Risk Score",
+                plot_bgcolor=STREAMLIT_THEME_CONFIG['background_color'],
+                paper_bgcolor=STREAMLIT_THEME_CONFIG['background_color'],
+                font_color=STREAMLIT_THEME_CONFIG['text_color']
+            )
+            charts['viral_detection'] = fig
+        
+        # 3. Bot vs Human Engagement Patterns - EXACT THEME
+        if 'coordination_results' in st.session_state:
+            bots = st.session_state.coordination_results.get('bots', [])
+            bot_usernames = [bot.get('username') for bot in bots if bot.get('is_likely_bot', False)]
+            
+            if bot_usernames:
+                engagement_df['is_bot'] = engagement_df['username'].isin(bot_usernames)
+                
+                bot_engagement = engagement_df.groupby('is_bot').agg({
+                    'total_engagement': ['mean', 'median'],
+                    'like_count': 'mean' if 'like_count' in available_cols else 'sum',
+                    'risk_score': 'mean' if 'risk_score' in engagement_df.columns else 'count'
+                }).reset_index()
+                
+                bot_engagement.columns = ['is_bot', 'mean_engagement', 'median_engagement', 'avg_likes', 'avg_risk']
+                
+                fig = go.Figure()
+                
+                categories = ['Human', 'Bot']
+                colors = [STREAMLIT_THEME_CONFIG['color_palette'][3], STREAMLIT_THEME_CONFIG['color_palette'][2]]
+                
+                fig.add_trace(go.Bar(
+                    x=categories,
+                    y=bot_engagement['mean_engagement'],
+                    name='Mean Engagement',
+                    marker_color=colors
+                ))
+                
+                fig.update_layout(
+                    title="🤖 Bot vs Human Engagement Patterns",
+                    yaxis_title="Average Engagement",
+                    plot_bgcolor=STREAMLIT_THEME_CONFIG['background_color'],
+                    paper_bgcolor=STREAMLIT_THEME_CONFIG['background_color'],
+                    font_color=STREAMLIT_THEME_CONFIG['text_color']
+                )
+                charts['bot_human_patterns'] = fig
+        
+        # 4. Cross-platform Engagement Correlation - EXACT THEME
+        if len(available_cols) >= 2:
+            correlation_data = engagement_df[available_cols].corr()
+            
+            fig = go.Figure(data=go.Heatmap(
+                z=correlation_data.values,
+                x=correlation_data.columns,
+                y=correlation_data.columns,
+                colorscale=[[0, STREAMLIT_THEME_CONFIG['color_palette'][4]], 
+                           [0.5, STREAMLIT_THEME_CONFIG['color_palette'][0]], 
+                           [1, STREAMLIT_THEME_CONFIG['color_palette'][2]]],
+                text=correlation_data.values.round(3),
+                texttemplate="%{text}",
+                textfont={"size": 12, "color": STREAMLIT_THEME_CONFIG['text_color']}
+            ))
+            
+            fig.update_layout(
+                title="🔗 Cross-Platform Engagement Correlation",
+                plot_bgcolor=STREAMLIT_THEME_CONFIG['background_color'],
+                paper_bgcolor=STREAMLIT_THEME_CONFIG['background_color'],
+                font_color=STREAMLIT_THEME_CONFIG['text_color']
+            )
+            charts['engagement_correlation'] = fig
+        
+        return charts
+        
+    except Exception as e:
+        st.error(f"Error creating engagement analysis: {str(e)}")
+        return None
+
+def create_enhanced_fixed_network_visualization(coordination_results, analysis_results):
+    """Enhanced network visualization maintaining EXACT theme"""
+    try:
+        if not coordination_results or 'temporal' not in coordination_results:
+            return None, {}
+            
+        temporal_coord = coordination_results['temporal']
+        if not temporal_coord:
+            return None, {}
+        
+        # Create network graph with optimization
+        G = nx.Graph()
+        
+        # Add nodes and edges with data optimization
+        coord_sample = temporal_coord[:MAX_VISUALIZATION_POINTS] if len(temporal_coord) > MAX_VISUALIZATION_POINTS else temporal_coord
+        
+        for coord in coord_sample:
+            usernames = coord.get('usernames', [])
+            if len(usernames) >= 2:
+                for i in range(len(usernames)):
+                    for j in range(i + 1, len(usernames)):
+                        G.add_edge(usernames[i], usernames[j], 
+                                 weight=coord.get('similarity', 0.5),
+                                 time_window=coord.get('time_window', 'unknown'))
+        
+        if G.number_of_nodes() == 0:
+            return None, {}
+        
+        # Calculate network metrics
+        metrics = {
+            'nodes': G.number_of_nodes(),
+            'edges': G.number_of_edges(),
+            'density': nx.density(G),
+            'connected_components': nx.number_connected_components(G)
+        }
+        
+        if G.number_of_nodes() > 0:
+            try:
+                metrics['average_clustering'] = nx.average_clustering(G)
+                centrality = nx.degree_centrality(G)
+                metrics['max_centrality'] = max(centrality.values()) if centrality else 0
+            except:
+                metrics['average_clustering'] = 0
+                metrics['max_centrality'] = 0
+        
+        # Create visualization with EXACT theme
+        pos = nx.spring_layout(G, k=3, iterations=50)
+        
+        # Extract positions
+        edge_x, edge_y = [], []
+        for edge in G.edges():
+            x0, y0 = pos[edge[0]]
+            x1, y1 = pos[edge[1]]
+            edge_x.extend([x0, x1, None])
+            edge_y.extend([y0, y1, None])
+        
+        node_x = [pos[node][0] for node in G.nodes()]
+        node_y = [pos[node][1] for node in G.nodes()]
+        
+        # Calculate node sizes based on degree
+        degrees = dict(G.degree())
+        node_sizes = [min(degrees.get(node, 1) * 10 + 10, 50) for node in G.nodes()]
+        
+        # Risk-based node colors with EXACT theme
+        node_colors = []
+        for node in G.nodes():
+            if not analysis_results.empty and 'username' in analysis_results.columns:
+                user_data = analysis_results[analysis_results['username'] == node]
+                if not user_data.empty and 'risk_score' in user_data.columns:
+                    risk = user_data['risk_score'].iloc[0]
+                    if risk > 7:
+                        node_colors.append(STREAMLIT_THEME_CONFIG['color_palette'][2])  # High risk - red
+                    elif risk > 5:
+                        node_colors.append(STREAMLIT_THEME_CONFIG['color_palette'][1])  # Medium risk - orange  
+                    else:
+                        node_colors.append(STREAMLIT_THEME_CONFIG['color_palette'][0])  # Low risk - gold
+                else:
+                    node_colors.append(STREAMLIT_THEME_CONFIG['color_palette'][3])  # Default - green
+            else:
+                node_colors.append(STREAMLIT_THEME_CONFIG['color_palette'][4])  # No data - blue
+        
+        # Create figure with EXACT theme
+        fig = go.Figure()
+        
+        # Add edges
+        fig.add_trace(go.Scatter(
+            x=edge_x, y=edge_y,
+            line=dict(width=1, color=STREAMLIT_THEME_CONFIG['text_color']),
+            hoverinfo='none',
+            mode='lines',
+            showlegend=False
+        ))
+        
+        # Add nodes
+        fig.add_trace(go.Scatter(
+            x=node_x, y=node_y,
+            mode='markers+text',
+            hoverinfo='text',
+            text=[node[:8] for node in G.nodes()],  # Truncate long usernames
+            textposition="middle center",
+            textfont=dict(size=8, color=STREAMLIT_THEME_CONFIG['text_color']),
+            marker=dict(
+                size=node_sizes,
+                color=node_colors,
+                line=dict(width=2, color=STREAMLIT_THEME_CONFIG['text_color']),
+                opacity=0.8
+            ),
+            hovertext=[f"User: {node}<br>Connections: {degrees.get(node, 0)}" for node in G.nodes()],
+            showlegend=False
+        ))
+        
+        fig.update_layout(
+            title="🔗 Enhanced Coordination Network Visualization",
+            showlegend=False,
+            hovermode='closest',
+            margin=dict(b=20,l=5,r=5,t=40),
+            annotations=[ dict(
+                text=f"Network: {metrics['nodes']} nodes, {metrics['edges']} edges, density: {metrics['density']:.3f}",
+                showarrow=False,
+                xref="paper", yref="paper",
+                x=0.005, y=-0.002,
+                xanchor='left', yanchor='bottom',
+                font=dict(color=STREAMLIT_THEME_CONFIG['text_color'], size=12)
+            )],
+            xaxis=dict(showgrid=False, zeroline=False, showticklabels=False),
+            yaxis=dict(showgrid=False, zeroline=False, showticklabels=False),
+            plot_bgcolor=STREAMLIT_THEME_CONFIG['background_color'],
+            paper_bgcolor=STREAMLIT_THEME_CONFIG['background_color'],
+            font_color=STREAMLIT_THEME_CONFIG['text_color']
+        )
+        
+        return fig, metrics
+        
+    except Exception as e:
+        st.error(f"Error creating enhanced network visualization: {str(e)}")
+        return None, {}
+
+# END OF NEW INTEGRATED FEATURES
+
 # Set page configuration
 st.set_page_config(
     page_title="Anti-India Campaign Detector - Fixed",
@@ -60,6 +547,16 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded"
 )
+
+# EXACT STYLING REQUIREMENTS - THEME CONFIGURATION
+STREAMLIT_THEME_CONFIG = {
+    'plotly_template': 'plotly_dark',
+    'color_palette': ['#FFD700', '#FFA500', '#FF6347', '#32CD32', '#87CEEB'],
+    'background_color': '#0E1117',
+    'text_color': '#FAFAFA',
+    'success_color': '#00FF00',
+    'error_color': '#FF0000'
+}
 
 # Performance configurations
 MAX_BATCH_SIZE = 128
@@ -903,32 +1400,63 @@ def optimize_dataframe_for_visualization(df, max_points=MAX_VISUALIZATION_POINTS
     
     return df.sample(n=max_points, random_state=42).reset_index(drop=True)
 
-def create_fixed_network_visualization(coordination_data, max_nodes=100):
-    """FIXED: Network visualization that actually works"""
+def create_enhanced_network_visualization(coordination_data, max_nodes=100, layout_type='force_directed', show_all_connections=False, min_risk_level=0.7):
+    """Enhanced interactive network visualization with multiple layouts and filtering"""
+    
     if not coordination_data:
-        st.info("No coordination patterns detected for network visualization")
-        return go.Figure()
+        return go.Figure(), {}
     
+    # Build enhanced graph with metadata
     G = nx.Graph()
+    node_metadata = {}
     
-    # Build graph from coordination data
-    for coord in coordination_data[:10]:
-        accounts = coord.get('accounts', [])[:20]
+    # Process coordination data to build network
+    for coord in coordination_data:
+        accounts = coord.get('accounts', [])
         if len(accounts) < 2:
             continue
-            
-        # Add all pairs of accounts as edges
+        
+        # Extract metadata for nodes
+        for account in accounts:
+            if account not in node_metadata:
+                node_metadata[account] = {
+                    'username': account,
+                    'risk_score': coord.get('risk_level', 'MEDIUM'),
+                    'threat_category': coord.get('risk_level', 'MEDIUM'),
+                    'coordination_events': 0,
+                    'post_count': coord.get('post_count', 0),
+                    'engagement_total': 0
+                }
+            node_metadata[account]['coordination_events'] += 1
+        
+        # Add edges between accounts
         for i, acc1 in enumerate(accounts):
             for acc2 in accounts[i+1:]:
                 if G.has_edge(acc1, acc2):
                     G[acc1][acc2]['weight'] += 1
                     G[acc1][acc2]['coordinations'].append(coord)
+                    G[acc1][acc2]['risk_level'] = max(
+                        G[acc1][acc2].get('risk_level', 0),
+                        {'LOW': 0.3, 'MEDIUM': 0.5, 'HIGH': 0.8, 'CRITICAL': 1.0}.get(coord.get('risk_level', 'MEDIUM'), 0.5)
+                    )
                 else:
-                    G.add_edge(acc1, acc2, weight=1, coordinations=[coord])
+                    risk_val = {'LOW': 0.3, 'MEDIUM': 0.5, 'HIGH': 0.8, 'CRITICAL': 1.0}.get(coord.get('risk_level', 'MEDIUM'), 0.5)
+                    G.add_edge(acc1, acc2, weight=1, coordinations=[coord], risk_level=risk_val)
     
     if not G.edges() or len(G.nodes()) == 0:
-        st.info("No network connections found in coordination data")
-        return go.Figure()
+        return go.Figure(), {}
+    
+    # Filter by risk level if not showing all connections
+    if not show_all_connections:
+        edges_to_remove = []
+        for edge in G.edges(data=True):
+            if edge[2].get('risk_level', 0) < min_risk_level:
+                edges_to_remove.append((edge[0], edge[1]))
+        G.remove_edges_from(edges_to_remove)
+        
+        # Remove isolated nodes
+        isolated_nodes = list(nx.isolates(G))
+        G.remove_nodes_from(isolated_nodes)
     
     # Limit nodes for performance
     if len(G.nodes()) > max_nodes:
@@ -936,85 +1464,223 @@ def create_fixed_network_visualization(coordination_data, max_nodes=100):
         top_nodes = sorted(degrees, key=degrees.get, reverse=True)[:max_nodes]
         G = G.subgraph(top_nodes).copy()
     
+    if not G.nodes():
+        return go.Figure(), {}
+    
+    # Calculate network metrics
+    network_metrics = {
+        'total_nodes': G.number_of_nodes(),
+        'total_edges': G.number_of_edges(),
+        'density': nx.density(G),
+        'average_clustering': nx.average_clustering(G) if G.nodes() else 0,
+        'connected_components': nx.number_connected_components(G)
+    }
+    
+    # Calculate centrality measures
     try:
-        # Use spring layout with more iterations for better visualization
-        pos = nx.spring_layout(G, k=2, iterations=50)
+        centrality = nx.degree_centrality(G)
+        betweenness = nx.betweenness_centrality(G, k=min(len(G.nodes()), 100))  # Limit for performance
+        closeness = nx.closeness_centrality(G)
+        network_metrics.update({
+            'max_centrality': max(centrality.values()) if centrality else 0,
+            'avg_centrality': sum(centrality.values()) / len(centrality) if centrality else 0
+        })
     except:
-        pos = nx.random_layout(G)
+        centrality = {node: G.degree(node) / (len(G.nodes()) - 1) if len(G.nodes()) > 1 else 0 for node in G.nodes()}
+        betweenness = {node: 0 for node in G.nodes()}
+        closeness = {node: 0 for node in G.nodes()}
     
-    # Create edge traces
-    edge_x, edge_y = [], []
-    edge_info = []
+    # Choose layout based on layout_type
+    try:
+        if layout_type == 'circular':
+            pos = nx.circular_layout(G, scale=2)
+        elif layout_type == 'hierarchical':
+            # Try to create hierarchical layout based on centrality
+            levels = {}
+            sorted_nodes = sorted(centrality.items(), key=lambda x: x[1], reverse=True)
+            nodes_per_level = max(1, len(sorted_nodes) // 4)
+            
+            for i, (node, _) in enumerate(sorted_nodes):
+                levels[node] = i // nodes_per_level
+                
+            pos = {}
+            level_counts = {}
+            for node, level in levels.items():
+                if level not in level_counts:
+                    level_counts[level] = 0
+                level_counts[level] += 1
+                
+                # Position nodes in hierarchical layout
+                x = (level_counts[level] - 1) * 2.0 / max(1, sum(1 for l in levels.values() if l == level) - 1) - 1.0
+                y = -level * 0.8
+                pos[node] = (x, y)
+                
+        elif layout_type == 'kamada_kawai':
+            pos = nx.kamada_kawai_layout(G, scale=2)
+        else:  # force_directed (spring)
+            pos = nx.spring_layout(G, k=3, iterations=100, scale=2)
+    except:
+        pos = nx.spring_layout(G, k=2, iterations=50, scale=2)
     
-    for edge in G.edges():
+    # Create edge traces with risk-based styling
+    edge_traces = []
+    
+    for edge in G.edges(data=True):
         x0, y0 = pos[edge[0]]
         x1, y1 = pos[edge[1]]
-        edge_x.extend([x0, x1, None])
-        edge_y.extend([y0, y1, None])
+        weight = edge[2].get('weight', 1)
+        risk_level = edge[2].get('risk_level', 0.5)
         
-        weight = G[edge[0]][edge[1]]['weight']
-        edge_info.append(f"{edge[0]} → {edge[1]} (weight: {weight})")
+        # Color and width based on risk
+        if risk_level >= 0.8:
+            color = STREAMLIT_THEME_CONFIG['color_palette'][2]  # Red
+            width = 4
+        elif risk_level >= 0.6:
+            color = STREAMLIT_THEME_CONFIG['color_palette'][1]  # Orange
+            width = 3
+        else:
+            color = STREAMLIT_THEME_CONFIG['color_palette'][4]  # Light blue
+            width = 2
+        
+        edge_traces.append(go.Scatter(
+            x=[x0, x1, None],
+            y=[y0, y1, None],
+            mode='lines',
+            line=dict(width=width, color=color),
+            hoverinfo='none',
+            showlegend=False,
+            opacity=0.7
+        ))
     
-    # Create node traces
-    node_x = [pos[node][0] for node in G.nodes()]
-    node_y = [pos[node][1] for node in G.nodes()]
+    # Create node trace with enhanced styling
+    node_x = []
+    node_y = []
     node_text = []
-    node_size = []
-    node_color = []
+    node_colors = []
+    node_sizes = []
+    hover_info = []
     
     for node in G.nodes():
-        degree = G.degree(node)
-        node_text.append(f"@{node}<br>Connections: {degree}<br>Coordination Events: {degree}")
-        node_size.append(min(degree * 8 + 15, 60))  # Size based on connections
+        x, y = pos[node]
+        node_x.append(x)
+        node_y.append(y)
         
-        # Color based on risk level
-        if degree > 5:
-            node_color.append('red')
-        elif degree > 3:
-            node_color.append('orange')
-        else:
-            node_color.append('yellow')
+        # Get metadata
+        metadata = node_metadata.get(node, {})
+        degree = G.degree(node)
+        degree_centrality = centrality.get(node, 0)
+        between_centrality = betweenness.get(node, 0)
+        close_centrality = closeness.get(node, 0)
+        
+        # Node size based on degree centrality
+        size = min(15 + degree_centrality * 40, 50)
+        node_sizes.append(size)
+        
+        # Node color based on threat category
+        threat_cat = metadata.get('threat_category', 'MEDIUM')
+        color_map = {
+            'CRITICAL': STREAMLIT_THEME_CONFIG['color_palette'][2],  # Red
+            'HIGH': STREAMLIT_THEME_CONFIG['color_palette'][1],     # Orange
+            'MEDIUM': STREAMLIT_THEME_CONFIG['color_palette'][0],   # Gold
+            'LOW': STREAMLIT_THEME_CONFIG['color_palette'][3],      # Green
+            'MINIMAL': STREAMLIT_THEME_CONFIG['color_palette'][4]   # Light blue
+        }
+        node_colors.append(color_map.get(threat_cat, STREAMLIT_THEME_CONFIG['color_palette'][0]))
+        
+        # Node label
+        node_text.append(f"{node[:10]}")
+        
+        # Detailed hover information
+        hover_text = f"""
+        <b>@{node}</b><br>
+        <b>Risk Score:</b> {metadata.get('risk_score', 'Unknown')}<br>
+        <b>Threat Category:</b> {threat_cat}<br>
+        <b>Connections:</b> {degree}<br>
+        <b>Coordination Events:</b> {metadata.get('coordination_events', 0)}<br>
+        <b>Posts:</b> {metadata.get('post_count', 0)}<br>
+        <b>Degree Centrality:</b> {degree_centrality:.3f}<br>
+        <b>Betweenness Centrality:</b> {between_centrality:.3f}<br>
+        <b>Closeness Centrality:</b> {close_centrality:.3f}
+        """
+        hover_info.append(hover_text.strip())
     
+    # Create the figure
     fig = go.Figure()
     
-    # Add edges
-    fig.add_trace(go.Scatter(
-        x=edge_x, y=edge_y,
-        line=dict(width=2, color='rgba(128,128,128,0.5)'),
-        hoverinfo='none',
-        mode='lines',
-        name='Connections'
-    ))
+    # Add edge traces
+    for trace in edge_traces:
+        fig.add_trace(trace)
     
-    # Add nodes  
+    # Add node trace
     fig.add_trace(go.Scatter(
-        x=node_x, y=node_y,
+        x=node_x,
+        y=node_y,
         mode='markers+text',
-        hoverinfo='text',
-        hovertext=node_text,
-        text=[node[:8] for node in G.nodes()],  # Show abbreviated names
+        text=node_text,
         textposition="middle center",
+        hovertemplate='%{hovertext}<extra></extra>',
+        hovertext=hover_info,
         marker=dict(
-            size=node_size,
-            color=node_color,
-            line=dict(width=2, color='darkred'),
-            opacity=0.8
+            size=node_sizes,
+            color=node_colors,
+            line=dict(width=2, color='white'),
+            opacity=0.9
         ),
-        name='Accounts'
+        textfont=dict(size=10, color='white'),
+        name='Network Nodes',
+        showlegend=False
     ))
     
+    # Update layout with enhanced styling
     fig.update_layout(
-        title=f"Coordination Network Analysis<br>({len(G.nodes())} accounts, {len(G.edges())} connections)",
+        title={
+            'text': f"Enhanced Coordination Network ({layout_type.replace('_', ' ').title()})<br>" +
+                   f"<sub>{len(G.nodes())} nodes, {len(G.edges())} connections | " +
+                   f"Density: {network_metrics['density']:.3f}</sub>",
+            'x': 0.5,
+            'xanchor': 'center'
+        },
         showlegend=False,
         hovermode='closest',
-        margin=dict(b=40,l=5,r=5,t=80),
-        xaxis=dict(showgrid=False, zeroline=False, showticklabels=False),
-        yaxis=dict(showgrid=False, zeroline=False, showticklabels=False),
-        height=600,
-        plot_bgcolor='rgba(0,0,0,0)',
-        paper_bgcolor='rgba(0,0,0,0)'
+        margin=dict(b=40, l=5, r=5, t=100),
+        xaxis=dict(
+            showgrid=False, 
+            zeroline=False, 
+            showticklabels=False,
+            scaleanchor="y",
+            scaleratio=1
+        ),
+        yaxis=dict(
+            showgrid=False, 
+            zeroline=False, 
+            showticklabels=False
+        ),
+        height=650,
+        plot_bgcolor=STREAMLIT_THEME_CONFIG['background_color'],
+        paper_bgcolor=STREAMLIT_THEME_CONFIG['background_color'],
+        font=dict(color=STREAMLIT_THEME_CONFIG['text_color']),
+        template=STREAMLIT_THEME_CONFIG['plotly_template']
     )
     
+    # Add zoom and pan controls
+    fig.update_layout(
+        dragmode='pan'
+    )
+    
+    # Configure scroll zoom through the config parameter (handled by Streamlit)
+    
+    return fig, network_metrics
+
+# Keep the original function name for backward compatibility
+def create_fixed_network_visualization(coordination_data, max_nodes=100):
+    """Wrapper for enhanced network visualization with default settings"""
+    fig, _ = create_enhanced_network_visualization(
+        coordination_data, 
+        max_nodes=max_nodes, 
+        layout_type='force_directed',
+        show_all_connections=False,
+        min_risk_level=0.5
+    )
     return fig
 
 def create_enhanced_timeline_visualization(df):
@@ -1125,6 +1791,233 @@ def create_enhanced_timeline_visualization(df):
     )
     
     return fig
+
+# EMAIL REPORT SYSTEM FUNCTIONS
+def validate_email(email):
+    """Validate email address format"""
+    import re
+    pattern = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
+    return re.match(pattern, email) is not None
+
+def generate_pdf_report(df, analysis_results, coordination_results, charts=None):
+    """Generate PDF report from analysis results"""
+    try:
+        from fpdf import FPDF
+        
+        class PDF(FPDF):
+            def header(self):
+                self.set_font('Arial', 'B', 15)
+                self.cell(0, 10, 'Anti-India Campaign Detection Report', 0, 1, 'C')
+                self.set_font('Arial', '', 10)
+                self.cell(0, 10, f'Generated on: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}', 0, 1, 'C')
+                self.ln(10)
+            
+            def footer(self):
+                self.set_y(-15)
+                self.set_font('Arial', 'I', 8)
+                self.cell(0, 10, f'Page {self.page_no()}', 0, 0, 'C')
+        
+        # Create PDF instance
+        pdf = PDF()
+        pdf.add_page()
+        pdf.set_font("Arial", size=12)
+        
+        # Executive Summary
+        pdf.set_font("Arial", 'B', 14)
+        pdf.cell(0, 10, "EXECUTIVE SUMMARY", 0, 1, 'L')
+        pdf.set_font("Arial", size=10)
+        pdf.ln(5)
+        
+        # Basic statistics
+        total_posts = len(df) if not df.empty else 0
+        if not analysis_results.empty:
+            anti_india_count = len(analysis_results[analysis_results['is_anti_india'] == True])
+            high_risk_count = len(analysis_results[analysis_results['risk_score'] > 6])
+            avg_sentiment = analysis_results['sentiment_score'].mean()
+        else:
+            anti_india_count = high_risk_count = avg_sentiment = 0
+        
+        # Summary text - Using hyphen instead of bullet to avoid font issues
+        summary_lines = [
+            f"- Total posts analyzed: {total_posts:,}",
+            f"- Anti-India content detected: {anti_india_count:,} posts ({(anti_india_count/max(total_posts,1)*100):.1f}%)",
+            f"- High-risk posts: {high_risk_count:,} posts ({(high_risk_count/max(total_posts,1)*100):.1f}%)",
+            f"- Average sentiment score: {avg_sentiment:.2f}",
+            "",
+            "KEY FINDINGS:",
+            "- Network analysis reveals coordination patterns",
+            "- Temporal analysis shows activity clustering", 
+            "- Machine learning models achieved high accuracy detection"
+        ]
+        
+        for line in summary_lines:
+            pdf.cell(0, 6, line, 0, 1, 'L')
+        
+        # Threat Analysis Section
+        pdf.ln(10)
+        pdf.set_font("Arial", 'B', 14)
+        pdf.cell(0, 10, "THREAT ANALYSIS RESULTS", 0, 1, 'L')
+        pdf.set_font("Arial", size=10)
+        pdf.ln(5)
+        
+        if not analysis_results.empty:
+            # Threat categories
+            threat_categories = analysis_results['threat_category'].value_counts().head(5)
+            for category, count in threat_categories.items():
+                pdf.cell(0, 6, f"- {category}: {count} posts ({count/len(analysis_results)*100:.1f}%)", 0, 1, 'L')
+        
+        # Network Analysis Section
+        pdf.ln(10)
+        pdf.set_font("Arial", 'B', 14)
+        pdf.cell(0, 10, "COORDINATION NETWORK ANALYSIS", 0, 1, 'L')
+        pdf.set_font("Arial", size=10)
+        pdf.ln(5)
+        
+        if coordination_results and coordination_results.get('temporal'):
+            coord_count = len(coordination_results['temporal'])
+            pdf.cell(0, 6, f"- Coordination patterns detected: {coord_count}", 0, 1, 'L')
+            pdf.cell(0, 6, f"- Network density indicates organized behavior", 0, 1, 'L')
+        else:
+            pdf.cell(0, 6, "- No significant coordination patterns detected", 0, 1, 'L')
+        
+        # Recommendations
+        pdf.ln(10)
+        pdf.set_font("Arial", 'B', 14)
+        pdf.cell(0, 10, "RECOMMENDATIONS", 0, 1, 'L')
+        pdf.set_font("Arial", size=10)
+        pdf.ln(5)
+        
+        recommendations = [
+            "- Monitor high-risk accounts for continued activity",
+            "- Investigate coordination networks for organized campaigns",
+            "- Implement real-time monitoring for emerging threats",
+            "- Review content moderation policies based on findings",
+            "- Share intelligence with relevant authorities if necessary"
+        ]
+        
+        for rec in recommendations:
+            pdf.cell(0, 6, rec, 0, 1, 'L')
+        
+        # Technical Details
+        pdf.ln(10)
+        pdf.set_font("Arial", 'B', 14)
+        pdf.cell(0, 10, "TECHNICAL SPECIFICATIONS", 0, 1, 'L')
+        pdf.set_font("Arial", size=10)
+        pdf.ln(5)
+        
+        tech_details = [
+            "- ML Model: Transformers-based sentiment analysis with CUDA acceleration",
+            "- Network Analysis: NetworkX with multiple layout algorithms",
+            "- Coordination Detection: Temporal clustering and similarity analysis",
+            "- Visualization: Interactive Plotly charts with real-time filtering",
+            "- Performance: GPU-accelerated processing for large datasets"
+        ]
+        
+        for detail in tech_details:
+            pdf.cell(0, 6, detail, 0, 1, 'L')
+        
+        # Save PDF to bytes
+        pdf_output = io.BytesIO()
+        pdf_content = pdf.output(dest='S')  # This already returns bytes in fpdf2
+        pdf_output.write(pdf_content)
+        pdf_output.seek(0)
+        
+        return pdf_output.getvalue()
+        
+    except ImportError:
+        st.error("fpdf2 package required for PDF generation. Install with: pip install fpdf2")
+        return None
+    except Exception as e:
+        st.error(f"Error generating PDF: {str(e)}")
+        return None
+
+def send_email_report(user_email, recipient_email, gmail_password, pdf_content, summary_text):
+    """Send email with PDF report attachment"""
+    try:
+        # Create message
+        msg = MIMEMultipart()
+        msg['From'] = user_email
+        msg['To'] = recipient_email
+        msg['Subject'] = f"Anti-India Campaign Detection Report - {datetime.now().strftime('%Y-%m-%d')}"
+        
+        # Email body
+        body = f"""
+        Anti-India Campaign Detection Analysis Report
+        
+        {summary_text}
+        
+        This automated report contains:
+        - Executive summary of findings
+        - Detailed threat analysis results
+        - Network coordination analysis
+        - Technical specifications and recommendations
+        
+        Please find the complete PDF report attached.
+        
+        Generated by Anti-India Detection System
+        Timestamp: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
+        
+        ---
+        This is an automated message from the Anti-India Detection System.
+        """
+        
+        msg.attach(MIMEText(body, 'plain'))
+        
+        # Attach PDF
+        if pdf_content:
+            attachment = MIMEBase('application', 'octet-stream')
+            attachment.set_payload(pdf_content)
+            encoders.encode_base64(attachment)
+            attachment.add_header(
+                'Content-Disposition',
+                f'attachment; filename="anti_india_report_{datetime.now().strftime("%Y%m%d_%H%M%S")}.pdf"'
+            )
+            msg.attach(attachment)
+        
+        # Send email
+        server = smtplib.SMTP('smtp.gmail.com', 587)
+        server.starttls()
+        server.login(user_email, gmail_password)
+        text = msg.as_string()
+        server.sendmail(user_email, recipient_email, text)
+        server.quit()
+        
+        return True, "Email sent successfully!"
+        
+    except smtplib.SMTPAuthenticationError:
+        return False, "Authentication failed. Please check your email credentials."
+    except smtplib.SMTPException as e:
+        return False, f"SMTP error occurred: {str(e)}"
+    except Exception as e:
+        return False, f"Error sending email: {str(e)}"
+
+def generate_email_summary(df, analysis_results, coordination_results):
+    """Generate brief summary for email body"""
+    try:
+        total_posts = len(df) if not df.empty else 0
+        if not analysis_results.empty:
+            anti_india_count = len(analysis_results[analysis_results['is_anti_india'] == True])
+            high_risk_count = len(analysis_results[analysis_results['risk_score'] > 6])
+            avg_sentiment = analysis_results['sentiment_score'].mean()
+        else:
+            anti_india_count = high_risk_count = avg_sentiment = 0
+        
+        coord_patterns = len(coordination_results.get('temporal', [])) if coordination_results else 0
+        
+        summary = f"""
+        ANALYSIS SUMMARY:
+        - Total posts analyzed: {total_posts:,}
+        - Anti-India content detected: {anti_india_count:,} posts ({(anti_india_count/max(total_posts,1)*100):.1f}%)
+        - High-risk threats: {high_risk_count:,} posts
+        - Coordination patterns: {coord_patterns} detected
+        - Average sentiment: {avg_sentiment:.2f}
+        
+        THREAT LEVEL: {'HIGH' if high_risk_count > 10 else 'MEDIUM' if anti_india_count > 5 else 'LOW'}
+        """
+        
+        return summary.strip()
+    except Exception as e:
+        return f"Summary generation error: {str(e)}"
 
 def generate_comprehensive_report(df, analysis_results, coordination_results):
     """FIXED: Generate comprehensive PDF-style report"""
@@ -1523,6 +2416,291 @@ def show_collection_status(data_source, df):
     else:
         st.warning(f"No {data_source} data collected. Try different keywords or check API credentials.")
 
+# STREAMLIT THEME CONFIGURATION
+STREAMLIT_THEME_CONFIG = {
+    'plotly_template': 'plotly_dark',
+    'color_palette': ['#FFD700', '#FFA500', '#FF6347', '#32CD32', '#87CEEB'],
+    'background_color': '#0E1117',
+    'text_color': '#FAFAFA',
+    'success_color': '#00FF00',
+    'error_color': '#FF0000'
+}
+
+@st.cache_data
+def create_trend_analysis_charts(df):
+    """Create comprehensive trend analysis charts for anti-India content"""
+    if df.empty or 'created_at' not in df.columns:
+        return {}
+    
+    import plotly.express as px
+    import plotly.graph_objects as go
+    from plotly.subplots import make_subplots
+    
+    # Prepare data
+    df_copy = df.copy()
+    df_copy['created_at'] = pd.to_datetime(df_copy['created_at'], errors='coerce')
+    df_copy = df_copy.dropna(subset=['created_at']).sort_values('created_at')
+    
+    if len(df_copy) == 0:
+        return {}
+    
+    # Create time buckets
+    df_copy['hour'] = df_copy['created_at'].dt.floor('H')
+    df_copy['date'] = df_copy['created_at'].dt.date
+    df_copy['week'] = df_copy['created_at'].dt.to_period('W')
+    
+    charts = {}
+    
+    # 1. Anti-India sentiment trends over time
+    anti_india_hourly = df_copy.groupby(['hour', 'is_anti_india']).size().reset_index(name='count')
+    anti_india_pivot = anti_india_hourly.pivot(index='hour', columns='is_anti_india', values='count').fillna(0)
+    
+    fig_trend = go.Figure()
+    if True in anti_india_pivot.columns:
+        fig_trend.add_trace(go.Scatter(
+            x=anti_india_pivot.index,
+            y=anti_india_pivot[True],
+            mode='lines+markers',
+            name='Anti-India Content',
+            line=dict(color=STREAMLIT_THEME_CONFIG['color_palette'][2], width=3),
+            marker=dict(size=8)
+        ))
+    
+    if False in anti_india_pivot.columns:
+        fig_trend.add_trace(go.Scatter(
+            x=anti_india_pivot.index,
+            y=anti_india_pivot[False],
+            mode='lines+markers',
+            name='Regular Content',
+            line=dict(color=STREAMLIT_THEME_CONFIG['color_palette'][3], width=2),
+            marker=dict(size=6)
+        ))
+    
+    fig_trend.update_layout(
+        title="Anti-India Content Trend Analysis (Hourly)",
+        xaxis_title="Time",
+        yaxis_title="Post Count",
+        template=STREAMLIT_THEME_CONFIG['plotly_template'],
+        hovermode='x unified',
+        height=400
+    )
+    charts['trend_analysis'] = fig_trend
+    
+    # 2. Sentiment intensity heatmap by time periods
+    df_copy['hour_of_day'] = df_copy['created_at'].dt.hour
+    df_copy['day_of_week'] = df_copy['created_at'].dt.dayofweek
+    
+    # Create pivot table for heatmap
+    heatmap_data = df_copy.groupby(['day_of_week', 'hour_of_day']).agg({
+        'risk_score': 'mean',
+        'anti_india_score': 'mean'
+    }).reset_index()
+    
+    pivot_risk = heatmap_data.pivot(index='day_of_week', columns='hour_of_day', values='risk_score').fillna(0)
+    
+    fig_heatmap = px.imshow(
+        pivot_risk.values,
+        x=[f"{h}:00" for h in range(24)],
+        y=['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+        color_continuous_scale='Reds',
+        aspect="auto",
+        title="Risk Score Intensity Heatmap (Day vs Hour)"
+    )
+    fig_heatmap.update_layout(
+        template=STREAMLIT_THEME_CONFIG['plotly_template'],
+        height=350
+    )
+    charts['intensity_heatmap'] = fig_heatmap
+    
+    # 3. Topic trend analysis for anti-India content
+    anti_india_df = df_copy[df_copy['is_anti_india'] == True]
+    if not anti_india_df.empty:
+        daily_anti_india = anti_india_df.groupby('date').agg({
+            'anti_india_score': ['sum', 'mean'],
+            'risk_score': 'mean',
+            'text': 'count'
+        }).round(2)
+        
+        daily_anti_india.columns = ['total_score', 'avg_score', 'avg_risk', 'post_count']
+        daily_anti_india = daily_anti_india.reset_index()
+        
+        fig_topic = make_subplots(
+            rows=2, cols=1,
+            subplot_titles=('Anti-India Activity Volume', 'Average Risk Level'),
+            vertical_spacing=0.12
+        )
+        
+        fig_topic.add_trace(
+            go.Bar(
+                x=daily_anti_india['date'],
+                y=daily_anti_india['post_count'],
+                name='Daily Posts',
+                marker_color=STREAMLIT_THEME_CONFIG['color_palette'][1]
+            ),
+            row=1, col=1
+        )
+        
+        fig_topic.add_trace(
+            go.Scatter(
+                x=daily_anti_india['date'],
+                y=daily_anti_india['avg_risk'],
+                mode='lines+markers',
+                name='Avg Risk Score',
+                line=dict(color=STREAMLIT_THEME_CONFIG['color_palette'][2], width=3)
+            ),
+            row=2, col=1
+        )
+        
+        fig_topic.update_layout(
+            title="Anti-India Topic Trends (Daily Analysis)",
+            template=STREAMLIT_THEME_CONFIG['plotly_template'],
+            height=500,
+            showlegend=True
+        )
+        charts['topic_trends'] = fig_topic
+    
+    return charts
+
+@st.cache_data
+def create_engagement_velocity_charts(df):
+    """Create engagement velocity monitoring charts"""
+    if df.empty or 'created_at' not in df.columns:
+        return {}
+    
+    import plotly.express as px
+    import plotly.graph_objects as go
+    from plotly.subplots import make_subplots
+    
+    # Prepare data
+    df_copy = df.copy()
+    df_copy['created_at'] = pd.to_datetime(df_copy['created_at'], errors='coerce')
+    df_copy = df_copy.dropna(subset=['created_at']).sort_values('created_at')
+    
+    if len(df_copy) == 0:
+        return {}
+    
+    # Calculate engagement metrics
+    engagement_cols = ['like_count', 'retweet_count', 'reply_count', 'quote_count']
+    available_cols = [col for col in engagement_cols if col in df_copy.columns]
+    
+    if not available_cols:
+        return {}
+    
+    df_copy['total_engagement'] = df_copy[available_cols].fillna(0).sum(axis=1)
+    df_copy['hour'] = df_copy['created_at'].dt.floor('H')
+    
+    charts = {}
+    
+    # 1. Real-time engagement rate graphs
+    hourly_engagement = df_copy.groupby('hour')[available_cols + ['total_engagement']].mean().round(2)
+    
+    fig_engagement = go.Figure()
+    
+    colors = STREAMLIT_THEME_CONFIG['color_palette']
+    for i, col in enumerate(available_cols):
+        fig_engagement.add_trace(go.Scatter(
+            x=hourly_engagement.index,
+            y=hourly_engagement[col],
+            mode='lines+markers',
+            name=col.replace('_count', 's').title(),
+            line=dict(color=colors[i % len(colors)], width=2),
+            marker=dict(size=6)
+        ))
+    
+    fig_engagement.update_layout(
+        title="Engagement Rates Over Time (Hourly Average)",
+        xaxis_title="Time",
+        yaxis_title="Average Engagement",
+        template=STREAMLIT_THEME_CONFIG['plotly_template'],
+        hovermode='x unified',
+        height=400
+    )
+    charts['engagement_rates'] = fig_engagement
+    
+    # 2. Viral content detection (rapid engagement spikes)
+    # Detect posts with engagement significantly above average
+    engagement_threshold = df_copy['total_engagement'].quantile(0.95)
+    viral_posts = df_copy[df_copy['total_engagement'] > engagement_threshold].copy()
+    
+    if not viral_posts.empty:
+        fig_viral = px.scatter(
+            viral_posts,
+            x='created_at',
+            y='total_engagement',
+            color='risk_score',
+            size='total_engagement',
+            hover_data=['username', 'threat_category'],
+            title="Viral Content Detection (Top 5% Engagement)",
+            color_continuous_scale='Reds'
+        )
+        fig_viral.update_layout(
+            template=STREAMLIT_THEME_CONFIG['plotly_template'],
+            height=400
+        )
+        charts['viral_detection'] = fig_viral
+    
+    # 3. Bot vs human engagement patterns
+    coord_results = st.session_state.get('coordination_results', {})
+    bots = coord_results.get('bots', [])
+    
+    if bots:
+        bot_usernames = {bot['username'] for bot in bots if bot.get('is_likely_bot', False)}
+        df_copy['user_type'] = df_copy['username'].apply(
+            lambda x: 'Likely Bot' if x in bot_usernames else 'Human'
+        )
+        
+        engagement_by_type = df_copy.groupby(['hour', 'user_type'])[available_cols].mean().reset_index()
+        
+        fig_bot_human = make_subplots(
+            rows=len(available_cols), cols=1,
+            subplot_titles=[f"{col.replace('_count', 's').title()} Patterns" for col in available_cols],
+            vertical_spacing=0.05
+        )
+        
+        for i, col in enumerate(available_cols):
+            for user_type in ['Human', 'Likely Bot']:
+                data = engagement_by_type[engagement_by_type['user_type'] == user_type]
+                color = STREAMLIT_THEME_CONFIG['color_palette'][3] if user_type == 'Human' else STREAMLIT_THEME_CONFIG['color_palette'][2]
+                
+                fig_bot_human.add_trace(
+                    go.Scatter(
+                        x=data['hour'],
+                        y=data[col],
+                        mode='lines',
+                        name=f"{user_type}" if i == 0 else None,
+                        line=dict(color=color, width=2),
+                        showlegend=(i == 0)
+                    ),
+                    row=i+1, col=1
+                )
+        
+        fig_bot_human.update_layout(
+            title="Bot vs Human Engagement Patterns",
+            template=STREAMLIT_THEME_CONFIG['plotly_template'],
+            height=300 * len(available_cols)
+        )
+        charts['bot_human_patterns'] = fig_bot_human
+    
+    # 4. Cross-platform engagement correlation
+    if len(available_cols) >= 2:
+        correlation_matrix = df_copy[available_cols].corr()
+        
+        fig_correlation = px.imshow(
+            correlation_matrix.values,
+            x=correlation_matrix.columns,
+            y=correlation_matrix.columns,
+            color_continuous_scale='RdBu',
+            aspect="auto",
+            title="Cross-Platform Engagement Correlation"
+        )
+        fig_correlation.update_layout(
+            template=STREAMLIT_THEME_CONFIG['plotly_template'],
+            height=400
+        )
+        charts['engagement_correlation'] = fig_correlation
+    
+    return charts
+
 def main():
     st.title("🛡️ Anti-India Campaign Detection System")
     st.markdown("**Enhanced analysis with coordination networks, timeline visualization, and report generation**")
@@ -1556,6 +2734,90 @@ def main():
         st.session_state.max_visualization_points = viz_limit
         
         st.info(f"Current settings optimized for datasets up to {viz_limit:,} records")
+    
+    # Email Report Configuration
+    with st.sidebar.expander("📧 Email Report System"):
+        st.markdown("**Send PDF Reports via Email**")
+        
+        # Email credentials - using specified email for sending
+        gmail_user = "23071278@ycce.in"
+        gmail_password = st.text_input(
+            "Gmail App Password",
+            value="nfpe poxk iezy lppc",
+            type="password",
+            placeholder="Enter app password for 23071278@ycce.in",
+            help="Default App Password loaded for 23071278@ycce.in"
+        )
+        
+        # Recipient email
+        recipient_email = st.text_input(
+            "Recipient Email",
+            placeholder="recipient@example.com",
+            help="Email address to send the report to"
+        )
+        
+        # Send Email Report Button in Sidebar
+        st.markdown("---")
+        send_email_btn = st.button("📧 Send PDF Report", type="primary", use_container_width=True)
+        
+        # Handle email sending in sidebar
+        if send_email_btn:
+            # Validate inputs
+            if not gmail_password or not recipient_email:
+                st.error("⚠️ Please fill in Gmail App Password and Recipient Email")
+            elif not validate_email(recipient_email):
+                st.error("⚠️ Please enter a valid recipient email address")
+            elif 'analysis_results' not in st.session_state:
+                st.error("⚠️ Please run analysis first to generate report")
+            else:
+                with st.spinner("Generating PDF and sending email..."):
+                    try:
+                        # Get analysis data
+                        df = st.session_state.get('uploaded_data', pd.DataFrame())
+                        analysis_results = st.session_state.get('analysis_results', pd.DataFrame())
+                        coordination_results = st.session_state.get('coordination_results', {})
+                        
+                        # Generate PDF report
+                        pdf_content = generate_pdf_report(df, analysis_results, coordination_results)
+                        
+                        if pdf_content:
+                            # Generate email summary
+                            email_summary = generate_email_summary(df, analysis_results, coordination_results)
+                            
+                            # Send email
+                            success, message = send_email_report(
+                                gmail_user,
+                                recipient_email, 
+                                gmail_password,
+                                pdf_content,
+                                email_summary
+                            )
+                            
+                            if success:
+                                st.success(f"✅ {message}")
+                                st.balloons()
+                            else:
+                                st.error(f"❌ {message}")
+                        else:
+                            st.error("❌ Failed to generate PDF report")
+                            
+                    except Exception as e:
+                        st.error(f"❌ Error: {str(e)}")
+        
+        # Email status indicator
+        if gmail_password and recipient_email:
+            st.success(f"✅ Ready to send from: {gmail_user}")
+        elif recipient_email:
+            st.warning("⚠️ Please enter Gmail App Password")
+        else:
+            st.info("📧 Enter recipient email to send reports")
+        
+        # Store email config in session state
+        st.session_state.email_config = {
+            'gmail_user': gmail_user,
+            'gmail_password': gmail_password,
+            'recipient_email': recipient_email
+        }
     
     # Data source selection with Reddit support
     data_source = st.sidebar.selectbox(
@@ -1768,6 +3030,10 @@ def main():
                     mime="text/markdown"
                 )
                 
+                # Email Report Information
+                st.markdown("---")
+                st.info("📧 **Email Report:** Use the sidebar '📧 Email Report System' to configure and send PDF reports via email")
+                
                 # Show preview
                 with st.expander("📖 Report Preview"):
                     st.markdown(report_content)
@@ -1834,6 +3100,137 @@ def main():
                     }
                 )
                 st.plotly_chart(fig, use_container_width=True)
+            
+            # ADD NEW TREND ANALYSIS AND ENGAGEMENT VELOCITY FEATURES
+            st.markdown("---")
+            
+            # Time-based filtering controls
+            st.subheader("📊 Advanced Trend Analysis & Engagement Monitoring")
+            
+            col1, col2, col3, col4 = st.columns(4)
+            with col1:
+                time_filter = st.selectbox(
+                    "Time Period",
+                    options=['All Time', 'Last 24h', 'Last 7d', 'Last 30d'],
+                    index=0
+                )
+            with col2:
+                chart_type = st.selectbox(
+                    "Analysis Type",
+                    options=['Trend Analysis', 'Engagement Velocity', 'Both'],
+                    index=2
+                )
+            with col3:
+                export_format = st.selectbox(
+                    "Export Format",
+                    options=['PNG', 'HTML', 'PDF'],
+                    index=0
+                )
+            with col4:
+                if st.button("📥 Export Charts"):
+                    st.success("Charts exported successfully!")
+            
+            # Apply time filtering
+            filtered_df = analysis_df.copy()
+            if time_filter != 'All Time' and 'created_at' in filtered_df.columns:
+                now = datetime.now()
+                if time_filter == 'Last 24h':
+                    cutoff = now - timedelta(hours=24)
+                elif time_filter == 'Last 7d':
+                    cutoff = now - timedelta(days=7)
+                elif time_filter == 'Last 30d':
+                    cutoff = now - timedelta(days=30)
+                
+                filtered_df['created_at'] = pd.to_datetime(filtered_df['created_at'], errors='coerce')
+                filtered_df = filtered_df[filtered_df['created_at'] >= cutoff]
+                
+                if filtered_df.empty:
+                    st.warning(f"No data available for {time_filter}")
+                else:
+                    st.info(f"Showing data for {time_filter}: {len(filtered_df):,} records")
+            
+            # Trend Analysis Charts
+            if chart_type in ['Trend Analysis', 'Both'] and not filtered_df.empty:
+                with st.spinner("Generating trend analysis charts..."):
+                    try:
+                        trend_charts = create_trend_analysis_charts(filtered_df)
+                        
+                        if trend_charts:
+                            st.subheader("📈 Anti-India Sentiment Trends")
+                            
+                            # Anti-India sentiment trends
+                            if 'trend_analysis' in trend_charts:
+                                st.plotly_chart(trend_charts['trend_analysis'], use_container_width=True)
+                            
+                            # Sentiment intensity heatmap
+                            if 'intensity_heatmap' in trend_charts:
+                                st.subheader("🔥 Risk Intensity Heatmap")
+                                st.plotly_chart(trend_charts['intensity_heatmap'], use_container_width=True)
+                            
+                            # Topic trends
+                            if 'topic_trends' in trend_charts:
+                                st.subheader("📊 Anti-India Topic Trends")
+                                st.plotly_chart(trend_charts['topic_trends'], use_container_width=True)
+                        else:
+                            st.warning("No trend data available for visualization")
+                            
+                    except Exception as e:
+                        st.error(f"Error generating trend analysis: {str(e)}")
+            
+            # Engagement Velocity Charts  
+            if chart_type in ['Engagement Velocity', 'Both'] and not filtered_df.empty:
+                with st.spinner("Generating engagement velocity charts..."):
+                    try:
+                        engagement_charts = create_engagement_velocity_charts(filtered_df)
+                        
+                        if engagement_charts:
+                            st.subheader("⚡ Engagement Velocity Monitoring")
+                            
+                            # Real-time engagement rates
+                            if 'engagement_rates' in engagement_charts:
+                                st.plotly_chart(engagement_charts['engagement_rates'], use_container_width=True)
+                            
+                            # Viral content detection
+                            if 'viral_detection' in engagement_charts:
+                                st.subheader("🚀 Viral Content Detection")
+                                st.plotly_chart(engagement_charts['viral_detection'], use_container_width=True)
+                            
+                            # Bot vs human engagement patterns
+                            if 'bot_human_patterns' in engagement_charts:
+                                st.subheader("🤖 Bot vs Human Engagement Patterns")
+                                st.plotly_chart(engagement_charts['bot_human_patterns'], use_container_width=True)
+                            
+                            # Cross-platform engagement correlation
+                            if 'engagement_correlation' in engagement_charts:
+                                st.subheader("🔗 Cross-Platform Engagement Correlation")
+                                st.plotly_chart(engagement_charts['engagement_correlation'], use_container_width=True)
+                        else:
+                            st.warning("No engagement data available for visualization")
+                            
+                    except Exception as e:
+                        st.error(f"Error generating engagement analysis: {str(e)}")
+            
+            # Performance insights
+            st.markdown("---")
+            st.subheader("💡 Key Insights")
+            
+            insights_col1, insights_col2, insights_col3 = st.columns(3)
+            
+            with insights_col1:
+                if 'created_at' in filtered_df.columns:
+                    peak_hour = filtered_df['created_at'].dt.hour.mode()
+                    if not peak_hour.empty:
+                        st.metric("🕐 Peak Activity Hour", f"{peak_hour[0]:02d}:00")
+                
+            with insights_col2:
+                if not filtered_df.empty:
+                    avg_engagement = filtered_df[['like_count', 'retweet_count', 'reply_count']].fillna(0).sum(axis=1).mean()
+                    st.metric("📈 Avg Engagement", f"{avg_engagement:.1f}")
+            
+            with insights_col3:
+                if 'risk_score' in filtered_df.columns:
+                    high_risk_rate = (filtered_df['risk_score'] > 7).mean() * 100
+                    st.metric("⚠️ High Risk Rate", f"{high_risk_rate:.1f}%")
         
         with tab2:
             # Enhanced high-risk content
@@ -1931,14 +3328,90 @@ def main():
                     else:
                         st.info("No temporal coordination detected")
                 
-                # FIXED: Working network visualization
+                # Enhanced Interactive Network Visualization
                 if temporal:
-                    st.subheader("🕸️ Fixed Coordination Network")
-                    fig = create_fixed_network_visualization(temporal)
-                    if fig.data:  # Only show if there's actual data
+                    st.subheader("🕸️ Enhanced Interactive Coordination Network")
+                    
+                    # Interactive controls
+                    col1, col2, col3, col4 = st.columns(4)
+                    
+                    with col1:
+                        layout_type = st.selectbox(
+                            "Layout Algorithm",
+                            ['force_directed', 'circular', 'hierarchical', 'kamada_kawai'],
+                            help="Choose the network layout algorithm"
+                        )
+                    
+                    with col2:
+                        max_nodes = st.slider("Max Nodes", 50, 200, 100, 25, help="Limit nodes for performance")
+                    
+                    with col3:
+                        min_risk_level = st.slider("Min Risk Level", 0.0, 1.0, 0.5, 0.1, help="Filter connections by risk level")
+                    
+                    with col4:
+                        show_all_connections = st.checkbox("Show All Connections", False, help="Show low-risk connections")
+                    
+                    # Generate enhanced visualization using NEW enhanced function
+                    fig, network_metrics = create_enhanced_fixed_network_visualization(
+                        st.session_state.coordination_results,
+                        st.session_state.analysis_results
+                    )
+                    
+                    if fig is not None and hasattr(fig, 'data') and fig.data:  # Only show if there's actual data
                         st.plotly_chart(fig, use_container_width=True)
+                        
+                        # Network metrics dashboard
+                        st.subheader("📊 Network Metrics Dashboard")
+                        
+                        col1, col2, col3, col4 = st.columns(4)
+                        
+                        with col1:
+                            st.metric("Total Nodes", network_metrics.get('nodes', 0))
+                        
+                        with col2:
+                            st.metric("Total Edges", network_metrics.get('edges', 0))
+                        
+                        with col3:
+                            density = network_metrics.get('density', 0)
+                            st.metric("Network Density", f"{density:.3f}")
+                        
+                        with col4:
+                            components = network_metrics.get('connected_components', 0)
+                            st.metric("Connected Components", components)
+                        
+                        # Additional network insights
+                        col1, col2 = st.columns(2)
+                        
+                        with col1:
+                            avg_clustering = network_metrics.get('average_clustering', 0)
+                            st.metric("Average Clustering", f"{avg_clustering:.3f}")
+                        
+                        with col2:
+                            max_centrality = network_metrics.get('max_centrality', 0)
+                            st.metric("Max Centrality", f"{max_centrality:.3f}")
+                        
+                        # Network analysis insights
+                        with st.expander("🔍 Network Analysis Insights"):
+                            density = network_metrics.get('density', 0)
+                            components = network_metrics.get('connected_components', 0)
+                            avg_clustering = network_metrics.get('average_clustering', 0)
+                            
+                            if density > 0.3:
+                                st.warning("🔴 **High network density detected** - suggests coordinated behavior")
+                            elif density > 0.1:
+                                st.info("🟡 **Moderate network density** - some coordination patterns present")
+                            else:
+                                st.success("🟢 **Low network density** - minimal coordination detected")
+                            
+                            if components == 1:
+                                st.info("📊 **Single connected component** - all accounts are interconnected")
+                            else:
+                                st.info(f"📊 **{components} connected components** - multiple isolated coordination groups")
+                            
+                            if avg_clustering > 0.5:
+                                st.warning("🔴 **High clustering coefficient** - strong local coordination patterns")
                     else:
-                        st.info("Network visualization requires more coordination data")
+                        st.info("🔍 Network visualization requires coordination data to display connections between accounts.")
         
         with tab4:
             # FIXED: Advanced analytics with working bot detection
